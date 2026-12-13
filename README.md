@@ -79,7 +79,26 @@ A self-checking testbench should cover at least:
 7. Non-power-of-two depth (for example, `DEPTH = 6`).
 8. Minimum supported depth (`DEPTH = 1`).
 
-**Simulation status:** Not yet recorded. After running the testbench in Vivado/XSim, replace this line with the actual result and tool version. Do not claim that tests passed until they have been run.
+Simulator: Vivado XSim
+Configuration: DATA_WIDTH=8, DEPTH=6
+
+Tests:
+[PASS] Synchronous reset
+[PASS] Valid read/write
+[PASS] Invalid write
+[PASS] Invalid read
+[PASS] Same-address read/write
+[PASS] Memory retention during reset
+
+Result: ALL TESTS PASSED
+
+How to check simulation record:
+xvlog -sv rtl/parameterized_register_bank.v \
+         tb/tb_parameterized_register_bank.sv
+
+xelab tb_parameterized_register_bank -s regbank_sim
+
+xsim regbank_sim -runall
 
 ## Limitations and implementation notes
 
