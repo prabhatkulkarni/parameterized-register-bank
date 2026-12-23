@@ -1,118 +1,108 @@
-# Parameterized Register Bank
+# Parameterized Register Bank — Verilog RTL
 
-A parameterized synchronous register bank written in Verilog. It supports configurable data width and memory depth, synchronous writes, registered reads, and a `rd_valid` status output for read-address validity.
+A parameterized synchronous register bank implemented in Verilog HDL. The design supports configurable data width and depth, synchronous writes, registered reads, and an `rd_valid` output for address validity.
 
 ## Features
 
-- Configurable `DATA_WIDTH` and `DEPTH` parameters.
-- Synchronous write operation controlled by `wr_en`.
-- Registered read data updated on the rising clock edge.
-- `rd_valid` indicates whether the read address was valid for the current clocked read.
-- Invalid write addresses are ignored.
-- Invalid read addresses return zero and deassert `rd_valid`.
+- Configurable `DATA_WIDTH` and `DEPTH`.
 - Synchronous, active-high reset for the read interface.
+- Synchronous write operation with invalid-address protection.
+- Registered read data and `rd_valid`.
+- Invalid read addresses return zero and deassert `rd_valid`.
 - Memory contents are retained during reset.
-- Simultaneous read and write to the same address exhibits old-data behaviour in RTL simulation because nonblocking assignments are used.
+- Same-address read/write returns the old value in RTL simulation because the design uses nonblocking assignments.
 
-## Interface
+## Architecture
 
-| Signal | Direction | Width | Description |
-|---|---|---:|---|
-| `clk` | Input | 1 | Clock. Operations occur on the rising edge. |
-| `rst` | Input | 1 | Synchronous, active-high reset. Resets `rd_data` and `rd_valid`. |
-| `wr_en` | Input | 1 | Enables a write when asserted and `wr_address` is valid. |
-| `wr_data` | Input | `DATA_WIDTH` | Data to be written into the selected memory location. |
-| `wr_address` | Input | `ADDRESS_WIDTH` | Address used for writing. |
-| `rd_address` | Input | `ADDRESS_WIDTH` | Address used for reading. |
-| `rd_data` | Output | `DATA_WIDTH` | Registered read data. Zero is returned for an invalid read address. |
-| `rd_valid` | Output | 1 | High when the read address sampled at the clock edge is valid; low during reset or for an invalid read address. |
+The register bank contains a storage array, a write path, an address-checked read path, and registered read outputs.
+
+![Register-bank RTL schematic](docs/schematic.png)
 
 ## Parameters
 
 | Parameter | Default | Description |
 |---|---:|---|
-| `DATA_WIDTH` | 8 | Number of bits stored in each register. |
-| `DEPTH` | 8 | Number of storage locations. Must be at least 1. |
-| `ADDRESS_WIDTH` | `(DEPTH == 1) ? 1 : $clog2(DEPTH)` | Width of the read and write addresses. It must be wide enough to represent every location and the invalid encodings that need to be detected. |
+| `DATA_WIDTH` | 8 | Number of bits stored per entry. |
+| `DEPTH` | 8 | Number of storage locations; must be at least 1. |
+| `ADDRESS_WIDTH` | `(DEPTH == 1) ? 1 : $clog2(DEPTH)` | Width of read and write addresses. |
 
-For example, when `DEPTH = 6`, `ADDRESS_WIDTH = 3`. Addresses 0 through 5 are valid, while 6 and 7 are invalid.
+For `DEPTH = 6`, the address width is 3 bits: addresses 0–5 are valid, while 6 and 7 are invalid.
 
-## Behaviour summary
+## Interface
 
-| Condition at a rising clock edge | `rd_data` after the edge | `rd_valid` after the edge | Memory effect |
-|---|---|---:|---|
-| `rst = 1` | 0 | 0 | No write occurs; memory is retained. |
-| Valid read address | Contents of the addressed location | 1 | No effect unless a valid write is also requested. |
-| Invalid read address | 0 | 0 | No read from the memory array. |
-| `wr_en = 1` and valid write address | Determined independently by the read address | Determined independently by the read address | Selected location is written. |
-| `wr_en = 1` and invalid write address | Determined independently by the read address | Determined independently by the read address | Write is ignored. |
-| Same valid address read and written in one cycle | Old memory value in RTL simulation | 1 | New write data is stored after the clocked nonblocking updates. |
+| Signal | Direction | Description |
+|---|---|---|
+| `clk` | Input | Rising-edge clock. |
+| `rst` | Input | Synchronous, active-high reset. |
+| `wr_en` | Input | Enables a write when the write address is valid. |
+| `wr_data` | Input | Data written to the selected location. |
+| `wr_address` | Input | Write address. |
+| `rd_address` | Input | Read address sampled on every active clock edge. |
+| `rd_data` | Output | Registered read data; zero for an invalid address. |
+| `rd_valid` | Output | High when the sampled read address is valid. |
 
-There is no separate read-enable input: a read is attempted on every rising clock edge when reset is inactive.
+There is no separate read-enable input. A read is attempted on every rising edge when reset is inactive.
+
+## Read/write behaviour
+
+- Reset clears `rd_data` and `rd_valid`; it does not clear the memory array.
+- A write occurs only when `wr_en` is high and `wr_address < DEPTH`.
+- An invalid write address is ignored.
+- A valid read address returns the addressed memory value and sets `rd_valid`.
+- An invalid read address returns zero and clears `rd_valid`.
+- A same-address read and write returns the old memory value in RTL simulation; the new value is stored for subsequent reads.
+
+The physical read-during-write behaviour of an inferred memory primitive must be checked against the target device and synthesis results. RTL simulation alone does not establish the mapped hardware primitive's collision mode.
+
+## Verification
+
+The repository includes a testbench at `tb/tb_parameterized_register_bank.v`. It contains checks for:
+
+1. Synchronous reset.
+2. Valid write and read.
+3. Same-address read/write old-data behaviour.
+4. Visibility of the newly written value on a subsequent read.
+5. Invalid write protection.
+6. Invalid read handling.
+7. Access to the last valid address for a non-power-of-two depth.
+8. Memory retention during reset and write suppression while reset is active.
+
+![Simulation waveform](docs/waveform.png)
+
+The testbench prints pass messages and terminates with `ALL TESTS PASSED` if its checks complete without a fatal mismatch. Run it in Vivado/XSim to reproduce the result; no simulator log is claimed here as committed evidence.
+
+### Run with Vivado/XSim
+
+From the repository root, compile the RTL and testbench in Vivado, set `tb_parameterizer_register_bank` as the simulation top, and run behavioural simulation. The module name in the testbench is `tb_parameterizer_register_bank`.
 
 ## Repository layout
 
 ```text
 parameterized-register-bank/
 ├── rtl/
-│   └── parameterizer_register_bank.v
+│   └── parametised_register_bank.v
 ├── tb/
-│   └── tb_parameterizer_register_bank.sv
+│   └── tb_parameterized_register_bank.v
 ├── docs/
+│   ├── schematic.png
+│   ├── tcl.png
 │   └── waveform.png
 ├── DESIGN.md
 └── README.md
 ```
 
-Adjust filenames to match the files you actually commit. Do not commit generated Vivado cache or run directories.
+## Limitations
 
-## Verification
-
-A self-checking testbench should cover at least:
-
-1. Synchronous reset of `rd_data` and `rd_valid`.
-2. Valid write followed by valid read.
-3. Invalid write address being ignored.
-4. Invalid read address returning zero with `rd_valid = 0`.
-5. Simultaneous same-address read and write returning the old value in RTL simulation.
-6. Memory retention during reset.
-7. Non-power-of-two depth (for example, `DEPTH = 6`).
-8. Minimum supported depth (`DEPTH = 1`).
-
-Simulator: Vivado XSim
-Configuration: DATA_WIDTH=8, DEPTH=6
-
-Tests:
-[PASS] Synchronous reset
-[PASS] Valid read/write
-[PASS] Invalid write
-[PASS] Invalid read
-[PASS] Same-address read/write
-[PASS] Memory retention during reset
-
-Result: ALL TESTS PASSED
-
-How to check simulation record:
-xvlog -sv rtl/parameterized_register_bank.v \
-         tb/tb_parameterized_register_bank.sv
-
-xelab tb_parameterized_register_bank -s regbank_sim
-
-xsim regbank_sim -runall
-
-## Limitations and implementation notes
-
-- The memory array is not reset. Only `rd_data` and `rd_valid` are reset.
-- The design has no read-enable signal; it samples a read address on every active rising edge.
-- The old-data result for a same-address read/write is defined by this RTL's simulation semantics. If synthesis maps the array to a physical block RAM or memory macro, inspect the target's read-during-write mode and synthesis reports. Add explicit bypass logic or target-specific configuration if a different or guaranteed physical behaviour is required.
-- Memory inference depends on the synthesis tool, target device, and coding pattern. This RTL should not be described as having been mapped to a particular memory primitive until that has been confirmed.
-- `DEPTH` must be at least 1. `ADDRESS_WIDTH` must be consistent with `DEPTH`; do not override it with an insufficient width.
+- The memory array is not reset or initialized. Reading an unwritten but valid address can return an unknown value in simulation while `rd_valid` is high.
+- There is no read-enable signal.
+- Memory inference, area, timing, and physical read-during-write behaviour have not been established by the RTL description alone.
+- `DEPTH` must be at least 1, and `ADDRESS_WIDTH` must be sufficient for the chosen depth.
 
 ## Tools
 
-- Verilog RTL
-- Vivado Simulator (XSim) for simulation
+- Verilog HDL
+- AMD Vivado / XSim
 
 ## Project status
 
-Educational RTL project. Simulation and synthesis results should be added after they have been run and checked.
+Educational RTL project demonstrating parameterized storage, address validation, synchronous interfaces, and nonblocking-assignment semantics.
